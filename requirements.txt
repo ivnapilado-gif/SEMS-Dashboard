@@ -1,0 +1,5 @@
+flask>=3.0.0
+flask-socketio>=5.3.6
+opencv-python>=4.9.0
+ultralytics>=8.2.0
+eventlet>=0.35.2

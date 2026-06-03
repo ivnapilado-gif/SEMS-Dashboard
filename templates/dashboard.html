@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+</head>
+<body>
+<div class="app-shell">
+    {% include '_sidebar.html' %}
+    <div class="main-content">
+        <div class="topbar">
+            <div class="topbar-title">SMART ENERGY MANAGEMENT SYSTEM</div>
+        </div>
+
+        <div class="page-body">
+
+            <div class="metrics-row">
+                <div class="metric-card accent">
+                    <div class="metric-label">Occupant Count</div>
+                    <div class="metric-value accent" id="metric-occupants">{{ state.occupant_count }}</div>
+                    <div class="metric-sub">persons detected</div>
+                </div>
+                <div class="metric-card green">
+                    <div class="metric-label">Relay Status</div>
+                    <div class="metric-value green" id="metric-relay">{{ 'ON' if state.relay_on else 'OFF' }}</div>
+                    <div class="metric-sub" id="metric-relay-sub">{{ 'load active' if state.relay_on else 'load disconnected' }}</div>
+                </div>
+                <div class="metric-card yellow">
+                    <div class="metric-label">Energy Saved</div>
+                    <div class="metric-value yellow" id="metric-kwh">{{ "%.4f"|format(state.energy_saved_kwh) }}</div>
+                    <div class="metric-sub">kWh cumulative</div>
+                </div>
+                <div class="metric-card blue">
+                    <div class="metric-label">Cost Saved</div>
+                    <div class="metric-value blue" id="metric-php">₱{{ "%.4f"|format(state.cost_saved_php) }}</div>
+                    <div class="metric-sub">PHP cumulative</div>
+                </div>
+            </div>
+
+            <div class="dashboard-grid">
+
+                <div class="panel">
+                    <div class="panel-header">
+                        <span class="panel-title">Camera Feed — YOLOv8 Nano</span>
+                        <span class="panel-badge on" id="relay-badge">
+                            RELAY {{ 'ON' if state.relay_on else 'OFF' }}
+                        </span>
+                    </div>
+                    <div class="video-wrap">
+                        <img src="{{ url_for('video_feed') }}" alt="Live Camera Feed" id="video-stream"
+                             onerror="this.style.display='none'; document.getElementById('no-cam').classList.remove('hidden')">
+                        <div id="no-cam" class="no-camera hidden">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                                <path d="M23 7l-7 5 7 5V7z"/>
+                                <rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
+                                <line x1="1" y1="1" x2="23" y2="23"/>
+                            </svg>
+                            <span class="no-camera-text">Camera Unavailable</span>
+                        </div>
+                        <div class="video-overlay-info">
+                            <span class="vid-tag live">● LIVE</span>
+                            <span class="vid-tag" id="vid-count">0 persons</span>
+                            <span class="vid-tag hidden" id="vid-countdown">Off in: --s</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="panel">
+                    <div class="panel-header">
+                        <span class="panel-title">System Status</span>
+                    </div>
+                    <div class="status-panel">
+                        <div class="status-row">
+                            <span class="status-label">Occupants</span>
+                            <span class="status-val accent" id="st-occupants">{{ state.occupant_count }}</span>
+                        </div>
+                        <div class="status-row">
+                            <span class="status-label">Relay</span>
+                            <span class="status-val green" id="st-relay">{{ 'ON' if state.relay_on else 'OFF' }}</span>
+                        </div>
+                        <div class="status-row">
+                            <span class="status-label">Energy Saved</span>
+                            <span class="status-val yellow" id="st-kwh">{{ "%.4f"|format(state.energy_saved_kwh) }} kWh</span>
+                        </div>
+                        <div class="status-row">
+                            <span class="status-label">Cost Saved</span>
+                            <span class="status-val blue" id="st-php">₱{{ "%.4f"|format(state.cost_saved_php) }}</span>
+                        </div>
+                        <div class="status-row countdown-row hidden" id="st-countdown-row">
+                            <div class="countdown-row-header">
+                                <span class="status-label">Vacancy Countdown</span>
+                                <span class="status-val yellow" id="st-countdown">--s</span>
+                            </div>
+                            <div class="countdown-bar">
+                                <div class="countdown-bar-fill" id="countdown-fill"></div>
+                            </div>
+                        </div>
+                        <div class="status-row">
+                            <span class="status-label">Room</span>
+                            <span class="status-val">{{ config.room_name }}</span>
+                        </div>
+                        <div class="status-row">
+                            <span class="status-label">Rate</span>
+                            <span class="status-val mono-text">₱{{ "%.4f"|format(config.electricity_rate) }}/kWh</span>
+                        </div>
+                        <div class="status-row">
+                            <span class="status-label">Wattage</span>
+                            <span class="status-val mono-text">{{ config.appliance_wattage }}W</span>
+                        </div>
+                        <div class="status-row">
+                            <span class="status-label">Relay Delay</span>
+                            <span class="status-val mono-text">{{ config.relay_delay }}s</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+</div>
+
+<script>
+    // Initialize Socket.IO connection
+    const socket = io();
+    const delayMax = {{ config.relay_delay }};
+
+    // Cache DOM elements for state updates
+    const elOccupants = document.getElementById('metric-occupants');
+    const elRelay = document.getElementById('metric-relay');
+    const elRelaySub = document.getElementById('metric-relay-sub');
+    const elKwh = document.getElementById('metric-kwh');
+    const elPhp = document.getElementById('metric-php');
+    const elRelayBadge = document.getElementById('relay-badge');
+    const elStOccupants = document.getElementById('st-occupants');
+    const elStRelay = document.getElementById('st-relay');
+    const elStKwh = document.getElementById('st-kwh');
+    const elStPhp = document.getElementById('st-php');
+    const elVidCount = document.getElementById('vid-count');
+    const elVidCountdown = document.getElementById('vid-countdown');
+    const elStCountdownRow = document.getElementById('st-countdown-row');
+    const elStCountdown = document.getElementById('st-countdown');
+    const elCountdownFill = document.getElementById('countdown-fill');
+
+    /**
+     * Handle real-time state updates from server
+     * Updates all UI elements with current system state
+     */
+    socket.on('state_update', function(data) {
+        const count = data.occupant_count;
+        const relayOn = data.relay_on;
+        const kwh = data.energy_saved_kwh.toFixed(4);
+        const php = data.cost_saved_php.toFixed(4);
+        const countdown = data.countdown_remaining;
+
+        // Update occupant count display
+        elOccupants.textContent = count;
+        elStOccupants.textContent = count;
+        elVidCount.textContent = count + ' person' + (count !== 1 ? 's' : '');
+
+        // Update relay status with color-coded styling
+        elRelay.textContent = relayOn ? 'ON' : 'OFF';
+        elRelay.className = 'metric-value ' + (relayOn ? 'green' : 'accent');
+        elRelaySub.textContent = relayOn ? 'load active' : 'load disconnected';
+        elStRelay.textContent = relayOn ? 'ON' : 'OFF';
+        elStRelay.style.color = relayOn ? 'var(--green)' : 'var(--accent)';
+        elRelayBadge.textContent = 'RELAY ' + (relayOn ? 'ON' : 'OFF');
+        elRelayBadge.className = 'panel-badge ' + (relayOn ? 'on' : 'off');
+
+        // Update energy and cost savings
+        elKwh.textContent = kwh;
+        elPhp.textContent = '₱' + php;
+        elStKwh.textContent = kwh + ' kWh';
+        elStPhp.textContent = '₱' + php;
+
+        // Show/hide countdown timer and update progress bar
+        if (countdown > 0) {
+            elVidCountdown.classList.remove('hidden');
+            elVidCountdown.textContent = 'Off in: ' + countdown + 's';
+            elStCountdownRow.classList.remove('hidden');
+            elStCountdown.textContent = countdown + 's';
+            const pct = Math.min(100, (countdown / delayMax) * 100);
+            elCountdownFill.style.width = pct + '%';
+        } else {
+            elVidCountdown.classList.add('hidden');
+            elStCountdownRow.classList.add('hidden');
+        }
+    });
+</script>
+</body>
+</html>

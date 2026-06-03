@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard — Activity Logs</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<div class="app-shell">
+    {% include '_sidebar.html' %}
+    <div class="main-content">
+        <div class="topbar">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                <polyline points="14,2 14,8 20,8"/>
+            </svg>
+            <div class="topbar-title">Activity Logs</div>
+            <span style="font-size:11px;color:var(--text-muted);font-family:var(--mono)">
+                {{ entries | length }} record{{ 's' if entries | length != 1 else '' }}
+            </span>
+        </div>
+
+        <div class="page-body">
+
+            <div class="metrics-row" style="grid-template-columns:repeat(4,1fr);margin-bottom:20px">
+                <div class="metric-card accent" style="padding:16px">
+                    <div class="metric-label" style="font-size:12px">Occupant Count</div>
+                    <div class="metric-value accent" style="font-size:28px">{{ state.occupant_count }}</div>
+                </div>
+                <div class="metric-card green" style="padding:16px">
+                    <div class="metric-label" style="font-size:12px">Relay Status</div>
+                    <div class="metric-value green" style="font-size:28px">{{ 'ON' if state.relay_on else 'OFF' }}</div>
+                </div>
+                <div class="metric-card yellow" style="padding:16px">
+                    <div class="metric-label" style="font-size:12px">Energy Saved</div>
+                    <div class="metric-value yellow" style="font-size:24px">{{ "%.2f"|format(state.energy_saved_kwh) }} kWh</div>
+                </div>
+                <div class="metric-card blue" style="padding:16px">
+                    <div class="metric-label" style="font-size:12px">Cost Saved</div>
+                    <div class="metric-value blue" style="font-size:24px">₱{{ "%.2f"|format(state.cost_saved_php) }}</div>
+                </div>
+            </div>
+
+            <div class="panel">
+                <div class="panel-header">
+                    <span class="panel-title">System Event Timeline</span>
+                    <span style="font-size:11px;color:var(--text-faint);font-family:var(--mono)">descending order</span>
+                </div>
+
+                {% if entries %}
+                <div class="logs-table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Timestamp</th>
+                                <th>Category</th>
+                                <th>Description</th>
+                                <th>User</th>
+                                {% if role == 'admin' %}<th style="width:80px;text-align:center">Actions</th>{% endif %}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for entry in entries %}
+                            <tr>
+                                <td class="log-time">{{ entry.timestamp }}</td>
+                                <td>
+                                    <span class="log-category {{ entry.category | lower }}">
+                                        {{ entry.category }}
+                                    </span>
+                                </td>
+                                <td class="log-desc">{{ entry.description }}</td>
+                                <td class="log-user">{{ entry.username }}</td>
+                                {% if role == 'admin' %}
+                                <td style="text-align:center;font-size:12px">
+                                    <button class="log-action-btn" data-log-id="{{ entry.id }}" data-description="{{ entry.description | replace('\"', '&quot;') }}" onclick="editLog(this)" title="Edit">
+                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                            <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
+                                        </svg>
+                                    </button>
+                                    <button class="log-action-btn" data-log-id="{{ entry.id }}" onclick="deleteLog(this)" title="Delete" style="color:#d32f2f">
+                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                            <polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/>
+                                        </svg>
+                                    </button>
+                                </td>
+                                {% endif %}
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <div class="empty-state">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                        <polyline points="14,2 14,8 20,8"/>
+                    </svg>
+                    <p>No log entries found</p>
+                </div>
+                {% endif %}
+            </div>
+
+        </div>
+    </div>
+</div>
+
+<div id="editModal" class="modal" style="display:none">
+    <div class="modal-content">
+        <div class="modal-header">
+            <span class="modal-title">Edit Log Entry</span>
+            <button class="modal-close" onclick="closeEditModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <textarea id="editDescription" class="modal-textarea" placeholder="Log description"></textarea>
+        </div>
+        <div class="modal-footer">
+            <button class="btn-cancel" onclick="closeEditModal()">Cancel</button>
+            <button class="btn-save" onclick="saveEdit()">Save Changes</button>
+        </div>
+    </div>
+</div>
+
+<style>
+.log-action-btn {
+    background: none;
+    border: none;
+    cursor: pointer;
+    padding: 4px 6px;
+    color: var(--accent);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 4px;
+    transition: background-color 0.2s;
+}
+.log-action-btn:hover {
+    background-color: rgba(26, 77, 122, 0.1);
+}
+.modal {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(0, 0, 0, 0.5);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+}
+.modal-content {
+    background: var(--surface);
+    border-radius: 8px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+    width: 90%;
+    max-width: 500px;
+}
+.modal-header {
+    padding: 16px;
+    border-bottom: 1px solid var(--surface-2);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+.modal-title {
+    font-weight: 600;
+    color: var(--text);
+}
+.modal-close {
+    background: none;
+    border: none;
+    font-size: 24px;
+    cursor: pointer;
+    color: var(--text-muted);
+}
+.modal-body {
+    padding: 16px;
+}
+.modal-textarea {
+    width: 100%;
+    min-height: 120px;
+    padding: 10px;
+    border: 1px solid var(--surface-2);
+    border-radius: 6px;
+    font-family: inherit;
+    font-size: 14px;
+    color: var(--text);
+    background: var(--surface);
+    resize: vertical;
+}
+.modal-textarea:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(26, 77, 122, 0.1);
+}
+.modal-footer {
+    padding: 16px;
+    border-top: 1px solid var(--surface-2);
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}
+.btn-cancel {
+    padding: 10px 16px;
+    background: var(--surface-2);
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    color: var(--text);
+    font-weight: 500;
+    transition: background-color 0.2s;
+}
+.btn-cancel:hover {
+    background: var(--surface-3);
+}
+</style>
+
+<script>
+let currentEditId = null;
+
+function editLog(btn) {
+    currentEditId = btn.dataset.logId;
+    document.getElementById('editDescription').value = btn.dataset.description;
+    document.getElementById('editModal').style.display = 'flex';
+}
+
+function closeEditModal() {
+    document.getElementById('editModal').style.display = 'none';
+    currentEditId = null;
+}
+
+function saveEdit() {
+    const newDescription = document.getElementById('editDescription').value.trim();
+    if (!newDescription) {
+        alert('Description cannot be empty');
+        return;
+    }
+    fetch(`/api/logs/${currentEditId}`, {
+        method: 'PUT',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({description: newDescription})
+    })
+    .then(r => r.json())
+    .then(data => {
+        if (data.success) {
+            location.reload();
+        } else {
+            alert(data.error || 'Error saving changes');
+        }
+    })
+    .catch(e => alert('Error: ' + e));
+}
+
+function deleteLog(btn) {
+    const logId = btn.dataset.logId;
+    if (!confirm('Delete this log entry?')) return;
+    fetch(`/api/logs/${logId}`, {method: 'DELETE'})
+    .then(r => r.json())
+    .then(data => {
+        if (data.success) {
+            location.reload();
+        } else {
+            alert(data.error || 'Error deleting log');
+        }
+    })
+    .catch(e => alert('Error: ' + e));
+}
+
+window.onclick = function(event) {
+    const modal = document.getElementById('editModal');
+    if (event.target === modal) {
+        closeEditModal();
+    }
+}
+</script>
+
+
